@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { buttonClasses, inputClass, labelClass } from "@/lib/ui";
@@ -7,6 +7,8 @@ import {
   STATUSES,
   PRIORITY_LABELS,
   STATUS_LABELS,
+  RECURRENCES,
+  RECURRENCE_LABELS,
 } from "@/lib/tasks";
 
 const MAX_TITLE_LENGTH = 100;
@@ -16,6 +18,7 @@ const emptyForm = {
   priority: "medium",
   status: "todo",
   dueDate: "",
+  recurrence: "none",
 };
 
 export default function TaskForm({
@@ -35,6 +38,7 @@ export default function TaskForm({
           priority: initialTask.priority,
           status: initialTask.status,
           dueDate: initialTask.dueDate,
+          recurrence: initialTask.recurrence || "none",
         }
       : { ...emptyForm, dueDate: initialDueDate || "" }
   );
@@ -50,7 +54,7 @@ export default function TaskForm({
       [name]: value,
     }));
 
-    if (name === "title") {
+    if (name === "title" || name === "dueDate" || name === "recurrence") {
       setError("");
     }
   }
@@ -70,11 +74,17 @@ export default function TaskForm({
       return;
     }
 
+    if (form.recurrence !== "none" && !form.dueDate) {
+      setError("Choose a due date so the task can repeat.");
+      return;
+    }
+
     onSubmit({
       title,
       priority: form.priority,
       status: form.status,
       dueDate: form.dueDate,
+      recurrence: form.recurrence,
     });
 
     if (!isEditing) {
@@ -118,7 +128,7 @@ export default function TaskForm({
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label htmlFor={`${prefix}-priority`} className={labelClass}>
             Priority
@@ -173,6 +183,26 @@ export default function TaskForm({
             className={`${inputClass} mt-1.5`}
           />
         </div>
+
+        <div>
+          <label htmlFor={`${prefix}-recurrence`} className={labelClass}>
+            Repeat
+          </label>
+
+          <select
+            id={`${prefix}-recurrence`}
+            name="recurrence"
+            value={form.recurrence}
+            onChange={handleChange}
+            className={`${inputClass} mt-1.5`}
+          >
+            {RECURRENCES.map((recurrence) => (
+              <option key={recurrence} value={recurrence}>
+                {RECURRENCE_LABELS[recurrence]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {error && (
@@ -191,7 +221,7 @@ export default function TaskForm({
           disabled={busy}
           className={buttonClasses({ variant: "primary", size: "lg" })}
         >
-          {busy ? "Saving…" : isEditing ? "Save changes" : "Add task"}
+          {busy ? "Saving..." : isEditing ? "Save changes" : "Add task"}
         </button>
 
         {isEditing && (

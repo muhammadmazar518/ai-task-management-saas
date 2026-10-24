@@ -1,0 +1,28 @@
+﻿
+> ai-task-management-saas@0.1.0 test
+> node --experimental-vm-modules node_modules/jest/bin/jest.js
+
+node.exe : PASS __tests__/recurrence.test.js
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (PASS __tests__/recurrence.test.js:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  recurrence helpers
+    ΓêÜ daily advances by 1 day (3 ms)
+    ΓêÜ weekly advances by 7 days (1 ms)
+    ΓêÜ monthly handles January 31 to February (non-leap) (1 ms)
+    ΓêÜ monthly handles January 31 to February (leap year)
+    ΓêÜ monthly clamps to last day of month (1 ms)
+    ΓêÜ yearly clamps Feb 29 on non-leap year
+    ΓêÜ none returns empty string (1 ms)
+    ΓêÜ invalid date returns empty string
+    ΓêÜ toRow/fromRow preserve recurrence and parent (1 ms)
+    ΓêÜ filters and stats work with recurring tasks (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       10 passed, 10 total
+Snapshots:   0 total
+Time:        1.375 s, estimated 2 s
+Ran all test suites.

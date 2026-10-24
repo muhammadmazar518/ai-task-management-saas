@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Icon from "@/components/Icon";
 import { buttonClasses, statusDots } from "@/lib/ui";
-import { isOverdue, STATUS_LABELS } from "@/lib/tasks";
+import { isOverdue, RECURRENCE_LABELS, STATUS_LABELS } from "@/lib/tasks";
 
 function dateKey(date) {
   const year = date.getFullYear();
@@ -302,6 +302,13 @@ export default function TaskCalendar({
                         />
                         {STATUS_LABELS[task.status]}
                       </span>
+
+                      {task.recurrence && task.recurrence !== "none" && (
+                        <span className="flex items-center gap-1">
+                          <Icon name="refresh-cw" size={11} />
+                          {RECURRENCE_LABELS[task.recurrence] || task.recurrence}
+                        </span>
+                      )}
 
                       {isOverdue(task) && (
                         <span className="rounded-md border border-red-500/25 bg-red-500/10 px-1.5 py-0.5 font-medium text-red-700 dark:text-red-300">

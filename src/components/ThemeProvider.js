@@ -10,6 +10,7 @@ export default function ThemeProvider({ children }) {
       defaultTheme="light"
       enableSystem={false}
       storageKey="taskflow-theme"
+      disableTransitionOnChange
     >
       {children}
     </NextThemesProvider>
