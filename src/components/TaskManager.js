@@ -1,3 +1,4 @@
+﻿
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
@@ -6,7 +7,14 @@ import StatCard from "@/components/StatCard";
 import TaskForm from "@/components/TaskForm";
 import TaskCalendar from "@/components/TaskCalendar";
 import { EmptyState, SectionHeading } from "@/components/ui";
-import { buttonClasses, inputClass, statusStyles, priorityStyles, priorityDots, statusDots } from "@/lib/ui";
+import {
+  buttonClasses,
+  inputClass,
+  statusStyles,
+  priorityStyles,
+  priorityDots,
+  statusDots,
+} from "@/lib/ui";
 import { createClient } from "@/lib/supabase/client";
 import {
   filterTasks,
@@ -18,6 +26,7 @@ import {
   STATUSES,
   PRIORITY_LABELS,
   STATUS_LABELS,
+  RECURRENCE_LABELS,
 } from "@/lib/tasks";
 
 const defaultFilters = {
@@ -31,7 +40,7 @@ const SORTS = {
   created: "Newest first",
   due: "Due date",
   priority: "Priority",
-  title: "Title A–Z",
+  title: "Title A-Z",
 };
 
 const PRIORITY_RANK = { high: 3, medium: 2, low: 1 };
@@ -67,7 +76,9 @@ function sortTasks(tasks, sort) {
 
   if (sort === "priority") {
     return sorted.sort(
-      (a, b) => (PRIORITY_RANK[b.priority] || 0) - (PRIORITY_RANK[a.priority] || 0)
+      (a, b) =>
+        (PRIORITY_RANK[b.priority] || 0) -
+        (PRIORITY_RANK[a.priority] || 0)
     );
   }
 
@@ -97,11 +108,13 @@ export default function TaskManager({
   const [selectedView, setSelectedView] = useState(
     VIEW_IDS.includes(initialView) ? initialView : "list"
   );
+
   const hashView = useSyncExternalStore(
     subscribeToHash,
     getHashView,
     getServerHashView
   );
+
   const view = hashView ?? selectedView;
   const [createPrefillDate, setCreatePrefillDate] = useState("");
   const [createFormKey, setCreateFormKey] = useState(0);
@@ -135,6 +148,7 @@ export default function TaskManager({
     window.setTimeout(() => {
       const input = document.getElementById("new-title");
       input?.focus({ preventScroll: true });
+
       document
         .getElementById("create-task")
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -162,20 +176,65 @@ export default function TaskManager({
   }
 
   async function handleUpdateTask(id, values) {
+    const existingTask = tasks.find((task) => task.id === id);
+
     setBusy(true);
     setError("");
 
+    const nextValues = {
+      ...values,
+      recurringParentId: existingTask?.recurringParentId ?? null,
+    };
+
+    const row = toRow(nextValues);
+
     const { data, error: dbError } = await supabase
       .from("tasks")
-      .update(toRow(values))
+      .update(row)
       .eq("id", id)
       .select()
       .single();
 
-    setBusy(false);
-
     if (dbError) {
+      setBusy(false);
       setError("Could not save your changes. Please try again.");
+      return;
+    }
+
+    if (values.status === "done" && existingTask?.status !== "done") {
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        "complete_recurring_task",
+        { p_task_id: id }
+      );
+
+      if (rpcError) {
+        setBusy(false);
+        setError(
+          "Could not complete the task. Your previous status has been kept."
+        );
+        return;
+      }
+
+      const completedTask = rpcData?.completed_task
+        ? fromRow(rpcData.completed_task)
+        : fromRow(data);
+
+      const nextTask = rpcData?.next_task ? fromRow(rpcData.next_task) : null;
+
+      setTasks((current) => {
+        const updated = current.map((item) =>
+          item.id === id ? completedTask : item
+        );
+
+        if (nextTask && !updated.some((item) => item.id === nextTask.id)) {
+          return [nextTask, ...updated];
+        }
+
+        return updated;
+      });
+
+      setBusy(false);
+      setEditingId(null);
       return;
     }
 
@@ -183,6 +242,7 @@ export default function TaskManager({
       current.map((task) => (task.id === id ? fromRow(data) : task))
     );
 
+    setBusy(false);
     setEditingId(null);
   }
 
@@ -199,7 +259,46 @@ export default function TaskManager({
 
     setBusy(true);
     setError("");
+    if (newStatus === "done") {
+      const { data, error: dbError } = await supabase.rpc(
+        "complete_recurring_task",
+        { p_task_id: id }
+      );
 
+      if (dbError) {
+        setBusy(false);
+        setError(
+          "Could not complete the task. Your previous status has been kept."
+        );
+        return;
+      }
+
+      const completedTask = data?.completed_task
+        ? fromRow(data.completed_task)
+        : { ...task, status: "done" };
+
+      const nextTask = data?.next_task
+        ? fromRow(data.next_task)
+        : null;
+
+      setTasks((current) => {
+        const updated = current.map((item) =>
+          item.id === id ? completedTask : item
+        );
+
+        if (
+          nextTask &&
+          !updated.some((item) => item.id === nextTask.id)
+        ) {
+          return [nextTask, ...updated];
+        }
+
+        return updated;
+      });
+
+      setBusy(false);
+      return;
+    }
     const { data, error: dbError } = await supabase
       .from("tasks")
       .update({ status: newStatus })
@@ -207,16 +306,21 @@ export default function TaskManager({
       .select()
       .single();
 
-    setBusy(false);
-
     if (dbError) {
-      setError("Could not move the task. Your previous status has been kept.");
+      setBusy(false);
+      setError(
+        "Could not move the task. Your previous status has been kept."
+      );
       return;
     }
 
+    const updatedTask = fromRow(data);
+
     setTasks((current) =>
-      current.map((item) => (item.id === id ? fromRow(data) : item))
+      current.map((item) => (item.id === id ? updatedTask : item))
     );
+
+    setBusy(false);
   }
 
   async function handleMarkDone(id) {
@@ -231,7 +335,10 @@ export default function TaskManager({
     setBusy(true);
     setError("");
 
-    const { error: dbError } = await supabase.from("tasks").delete().eq("id", id);
+    const { error: dbError } = await supabase
+      .from("tasks")
+      .delete()
+      .eq("id", id);
 
     setBusy(false);
 
@@ -289,7 +396,11 @@ export default function TaskManager({
     setSelectedView(nextView);
 
     if (nextView === "list") {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
     } else {
       window.history.replaceState(null, "", `#${nextView}`);
     }
@@ -325,6 +436,13 @@ export default function TaskManager({
           </span>
         )}
 
+        {task.recurrence && task.recurrence !== "none" && (
+          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-1.5 py-0.5 text-[11px] leading-5 text-[var(--muted)]">
+            <Icon name="refresh-cw" size={11} />
+            {RECURRENCE_LABELS[task.recurrence] || task.recurrence}
+          </span>
+        )}
+
         {isOverdue(task) && (
           <span className="inline-flex items-center gap-1 rounded-md border border-red-500/25 bg-red-500/10 px-1.5 py-0.5 text-[11px] font-medium leading-5 text-red-700 dark:text-red-300">
             <Icon name="alert" size={11} />
@@ -348,7 +466,9 @@ export default function TaskManager({
             className={buttonClasses({ variant: "success", size })}
           >
             <Icon name="check" size={compact ? 13 : 14} />
-            <span className={compact ? "sr-only sm:not-sr-only" : ""}>Done</span>
+            <span className={compact ? "sr-only sm:not-sr-only" : ""}>
+              Done
+            </span>
           </button>
         )}
 
@@ -359,7 +479,9 @@ export default function TaskManager({
           className={buttonClasses({ variant: "secondary", size })}
         >
           <Icon name="edit" size={compact ? 13 : 14} />
-          <span className={compact ? "sr-only sm:not-sr-only" : ""}>Edit</span>
+          <span className={compact ? "sr-only sm:not-sr-only" : ""}>
+            Edit
+          </span>
         </button>
 
         <button
@@ -436,10 +558,30 @@ export default function TaskManager({
       )}
 
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Total" value={stats.total} tone="slate" hint="All tasks" />
-        <StatCard label="Completed" value={stats.completed} tone="green" hint="Marked done" />
-        <StatCard label="Pending" value={stats.pending} tone="amber" hint="Still open" />
-        <StatCard label="Overdue" value={stats.overdue} tone="red" hint="Past due date" />
+        <StatCard
+          label="Total"
+          value={stats.total}
+          tone="slate"
+          hint="All tasks"
+        />
+        <StatCard
+          label="Completed"
+          value={stats.completed}
+          tone="green"
+          hint="Marked done"
+        />
+        <StatCard
+          label="Pending"
+          value={stats.pending}
+          tone="amber"
+          hint="Still open"
+        />
+        <StatCard
+          label="Overdue"
+          value={stats.overdue}
+          tone="red"
+          hint="Past due date"
+        />
       </section>
 
       <section
@@ -486,12 +628,13 @@ export default function TaskManager({
                 size={15}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
               />
+
               <input
                 type="search"
                 name="search"
                 value={filters.search}
                 onChange={handleFilterChange}
-                placeholder="Search tasks…"
+                placeholder="Search tasks..."
                 aria-label="Search tasks"
                 className={`${inputClass} pl-9`}
               />
@@ -670,10 +813,14 @@ export default function TaskManager({
                       <article
                         key={task.id}
                         draggable={!busy && editingId !== task.id}
-                        onDragStart={(event) => handleDragStart(event, task.id)}
+                        onDragStart={(event) =>
+                          handleDragStart(event, task.id)
+                        }
                         onDragEnd={handleDragEnd}
                         className={`rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition ${
-                          draggedTaskId === task.id ? "opacity-40" : "opacity-100"
+                          draggedTaskId === task.id
+                            ? "opacity-40"
+                            : "opacity-100"
                         } ${
                           busy || editingId === task.id
                             ? "cursor-default"
@@ -690,12 +837,15 @@ export default function TaskManager({
                                 size={14}
                                 className="mt-0.5 hidden text-[var(--muted)] sm:block"
                               />
+
                               <div className="min-w-0 flex-1">
                                 {renderTaskBody(task)}
                               </div>
                             </div>
 
-                            <div className="mt-3">{renderTaskActions(task, { compact: true })}</div>
+                            <div className="mt-3">
+                              {renderTaskActions(task, { compact: true })}
+                            </div>
                           </>
                         )}
                       </article>
@@ -730,8 +880,13 @@ export default function TaskManager({
                   renderEditingForm(task)
                 ) : (
                   <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition hover:border-[var(--border-strong)] sm:flex-row sm:items-center sm:justify-between sm:p-4">
-                    <div className="min-w-0 flex-1">{renderTaskBody(task)}</div>
-                    <div className="sm:shrink-0">{renderTaskActions(task)}</div>
+                    <div className="min-w-0 flex-1">
+                      {renderTaskBody(task)}
+                    </div>
+
+                    <div className="sm:shrink-0">
+                      {renderTaskActions(task)}
+                    </div>
                   </div>
                 )}
               </li>
