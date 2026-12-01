@@ -259,8 +259,6 @@ export default function TaskManager({
 
     setBusy(true);
     setError("");
-
-    // Completing a task uses the database transaction.
     if (newStatus === "done") {
       const { data, error: dbError } = await supabase.rpc(
         "complete_recurring_task",
@@ -301,8 +299,6 @@ export default function TaskManager({
       setBusy(false);
       return;
     }
-
-    // Other status changes use the normal update.
     const { data, error: dbError } = await supabase
       .from("tasks")
       .update({ status: newStatus })
